@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>두더지 잡기</title>
+
+<style>
+
+body{
+margin:0;
+font-family:Arial;
+text-align:center;
+background:#87CEEB;
+}
+
+h1{
+margin-top:10px;
+}
+
+.hud{
+max-width:500px;
+margin:auto;
+padding:10px;
+}
+
+.playerPanel{
+display:flex;
+justify-content:center;
+gap:10px;
+margin-bottom:10px;
+}
+
+.playerPanel input{
+padding:10px;
+border-radius:10px;
+border:1px solid #ccc;
+width:140px;
+}
+
+.playerPanel button{
+padding:10px 18px;
+border:none;
+border-radius:10px;
+background:#4CAF50;
+color:white;
+font-weight:bold;
+cursor:pointer;
+}
+
+.playerPanel button:hover{
+background:#3d8b40;
+}
+
+.gamePanel{
+display:grid;
+grid-template-columns:repeat(4,1fr);
+gap:8px;
+}
+
+.stat{
+background:white;
+border-radius:12px;
+padding:8px;
+box-shadow:0 3px 8px rgba(0,0,0,0.2);
+}
+
+.value{
+font-size:22px;
+font-weight:bold;
+}
+
+#board{
+width:420px;
+margin:20px auto;
+display:grid;
+grid-template-columns:repeat(3,1fr);
+gap:15px;
+}
+
+.hole{
+width:120px;
+height:120px;
+background:#5a3a1a;
+border-radius:50%;
+position:relative;
+overflow:hidden;
+}
+
+.moleBox{
+position:absolute;
+bottom:-80px;
+left:50%;
+transform:translateX(-50%);
+transition:bottom 0.25s;
+}
+
+.moleBox.show{
+bottom:0;
+}
+
+.mole{
+width:130px;
+pointer-events:none;
+}
+
+.hammer{
+position:absolute;
+width:90px;
+pointer-events:none;
+animation:hit 0.25s;
+z-index:10;
+}
+
+@keyframes hit{
+0%{transform:rotate(0deg)}
+50%{transform:rotate(-40deg)}
+100%{transform:rotate(0deg)}
+}
+
+#countdown{
+font-size:40px;
+font-weight:bold;
+height:50px;
+}
+
+#ranking{
+max-width:420px;
+margin:20px auto;
+background:white;
+border-radius:12px;
+padding:10px;
+box-shadow:0 4px 10px rgba(0,0,0,0.2);
+}
+
+#rankList{
+text-align:left;
+padding-left:20px;
+}
+
+</style>
+</head>
+
+<body>
+
+<h1>두더지 잡기</h1>
+
+<div class="hud">
+
+<div class="playerPanel">
+<input id="name" placeholder="이름 입력">
+<button id="startBtn">START</button>
+</div>
+
+<div class="gamePanel">
+<div class="stat">점수<div class="value" id="score">0</div></div>
+<div class="stat">콤보<div class="value" id="combo">0</div></div>
+<div class="stat">레벨<div class="value" id="level">1</div></div>
+<div class="stat">MISS<div class="value" id="miss">0</div></div>
+</div>
+
+</div>
+
+<div id="countdown"></div>
+
+<div id="board"></div>
+
+<div id="ranking">
+<h3>🏆 랭킹 TOP10</h3>
+<ol id="rankList"></ol>
+</div>
+
+<audio id="hitSound">
+<source src="https://actions.google.com/sounds/v1/impacts/wood_plank_flicks.ogg">
+</audio>
+
+<script>
+
+const board=document.getElementById("board")
+
+const scoreEl=document.getElementById("score")
+const comboEl=document.getElementById("combo")
+const levelEl=document.getElementById("level")
+const missEl=document.getElementById("miss")
+
+let score=0
+let combo=0
+let level=1
+let miss=0
+
+let spawnTime=1200
+let levelMoles=0
+
+let moleActive=false
+let currentHole=null
+let gameRunning=false
+
+function moleSVG(){
+return "data:image/svg+xml,"+encodeURIComponent(`
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<circle cx="50" cy="60" r="30" fill="#7a4b2b"/>
+<circle cx="40" cy="50" r="6"/>
+<circle cx="60" cy="50" r="6"/>
+<ellipse cx="50" cy="68" rx="10" ry="6" fill="pink"/>
+</svg>`)
+}
+
+function hammerSVG(){
+return "data:image/svg+xml,"+encodeURIComponent(`
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<rect x="45" y="40" width="10" height="50" fill="sienna"/>
+<rect x="30" y="30" width="40" height="15" fill="gray"/>
+</svg>`)
+}
+
+for(let i=0;i<9;i++){
+
+const hole=document.createElement("div")
+hole.className="hole"
+
+const moleBox=document.createElement("div")
+moleBox.className="moleBox"
+
+const mole=document.createElement("img")
+mole.className="mole"
+mole.src=moleSVG()
+
+moleBox.appendChild(mole)
+hole.appendChild(moleBox)
+
+hole.onclick=(e)=>hitMole(e,hole)
+hole.ontouchstart=(e)=>hitMole(e,hole)
+
+board.appendChild(hole)
+
+}
+
+document.getElementById("startBtn").addEventListener("click",startGame)
+
+function startGame(){
+
+if(gameRunning) return
+
+score=0
+combo=0
+level=1
+miss=0
+spawnTime=1200
+levelMoles=0
+gameRunning=true
+
+updateHUD()
+
+countDown(nextMole)
+
+}
+
+function countDown(callback){
+
+let c=2
+const cd=document.getElementById("countdown")
+
+cd.innerText=c
+
+const t=setInterval(()=>{
+
+c--
+
+if(c<=0){
+
+clearInterval(t)
+cd.innerText=""
+callback()
+
+}else{
+
+cd.innerText=c
+
+}
+
+},1000)
+
+}
+
+function nextMole(){
+
+if(!gameRunning) return
+
+if(levelMoles>=10){
+
+level++
+spawnTime*=0.8
+levelMoles=0
+miss=0
+
+updateHUD()
+
+countDown(nextMole)
+return
+
+}
+
+spawnMole()
+
+}
+
+function spawnMole(){
+
+const holes=document.querySelectorAll(".hole")
+
+const r=Math.floor(Math.random()*holes.length)
+const hole=holes[r]
+
+const moleBox=hole.querySelector(".moleBox")
+
+moleBox.classList.add("show")
+
+moleActive=true
+currentHole=hole
+
+setTimeout(()=>{
+
+if(moleActive){
+
+miss++
+combo=0
+updateHUD()
+
+if(miss>=3){
+gameOver()
+return
+}
+
+}
+
+moleBox.classList.remove("show")
+
+moleActive=false
+levelMoles++
+
+setTimeout(nextMole,300)
+
+},spawnTime)
+
+}
+
+function hitMole(e,hole){
+
+if(!moleActive) return
+if(hole!==currentHole) return
+if(!gameRunning) return
+
+moleActive=false
+
+score++
+combo++
+
+updateHUD()
+
+hole.querySelector(".moleBox").classList.remove("show")
+
+playHammer(e)
+
+}
+
+function playHammer(e){
+
+const hammer=document.createElement("img")
+hammer.src=hammerSVG()
+hammer.className="hammer"
+
+const x=e.pageX || e.touches?.[0].pageX
+const y=e.pageY || e.touches?.[0].pageY
+
+hammer.style.left=(x-40)+"px"
+hammer.style.top=(y-40)+"px"
+
+document.body.appendChild(hammer)
+
+document.getElementById("hitSound").play()
+
+setTimeout(()=>hammer.remove(),250)
+
+}
+
+function updateHUD(){
+
+scoreEl.innerText=score
+comboEl.innerText=combo
+levelEl.innerText=level
+missEl.innerText=miss
+
+}
+
+function saveRanking(){
+
+const name=document.getElementById("name").value || "PLAYER"
+
+let ranking=JSON.parse(localStorage.getItem("moleRank")||"[]")
+
+ranking.push({name,score})
+
+ranking.sort((a,b)=>b.score-a.score)
+
+ranking=ranking.slice(0,10)
+
+localStorage.setItem("moleRank",JSON.stringify(ranking))
+
+showRanking()
+
+}
+
+function showRanking(){
+
+const list=document.getElementById("rankList")
+list.innerHTML=""
+
+let ranking=JSON.parse(localStorage.getItem("moleRank")||"[]")
+
+ranking.forEach((r,i)=>{
+
+const li=document.createElement("li")
+li.innerText=(i+1)+". "+r.name+" - "+r.score
+
+list.appendChild(li)
+
+})
+
+}
+
+function gameOver(){
+
+gameRunning=false
+
+document.querySelectorAll(".moleBox").forEach(m=>{
+m.classList.remove("show")
+})
+
+saveRanking()
+
+alert("게임 오버! 점수 "+score)
+
+}
+
+showRanking()
+
+</script>
+</body>
+</html>
